@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="es">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Sorteos en Twitch con una carrera de coches 3D.">
+  <title>Pole Position — Sorteos de Twitch</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <header class="top">
+    <div class="brand"><span class="mark" aria-hidden="true">▰</span> POLE<span>POSITION</span></div><span
+      class="status" id="status" role="status">Twitch desconectado</span>
+  </header>
+  <main>
+    <div class="intro">
+      <div>
+        <p class="eyebrow">TWITCH / SORTEOS EN DIRECTO</p>
+        <h1>La parrilla</h1>
+        <p class="subtitle">Tu chat compite. La meta decide el sorteo.</p>
+      </div><button id="settings" class="outline">Conectar Twitch <span aria-hidden="true">↗</span></button>
+    </div>
+    <div class="layout">
+      <section class="course" aria-label="Circuito 3D">
+        <div class="track-top"><span class="track-name">CIRCUITO <strong>Horizonte</strong></span><span class="pill"
+            id="phase">EN ESPERA</span></div>
+        <div class="viewport"><canvas id="track" aria-label="Vista en 3D de la carrera"></canvas>
+          <div id="overlay" hidden role="status"></div>
+        </div>
+        <div class="track-foot">
+          <div><span class="muted">DISTANCIA</span><strong id="distance">0 / 5.400 m</strong></div>
+          <div><span class="muted">CRONÓMETRO</span><strong id="time">00:00.0</strong></div>
+          <div class="live-progress"><span class="muted">PROGRESO</span><progress id="progress" value="0" max="5400"
+              aria-label="Progreso"></progress></div>
+        </div>
+      </section>
+      <aside class="panel">
+        <div class="panel-top">
+          <h2 id="listTitle">Participantes</h2><span id="count" class="count">0</span>
+        </div>
+        <div class="join"><code>!join</code><span>Escríbelo en el chat para entrar.</span></div>
+        <div class="join use"><code>!use</code><span>Recoge una caja y usa el objeto que aparece junto a tu nombre.</span></div>
+        <p id="itemEvent" class="item-event" role="status"></p>
+        <p id="empty" class="empty">La parrilla está vacía.</p>
+        <ol id="drivers" aria-labelledby="listTitle"></ol>
+        <div class="actions"><button id="start" class="primary" disabled><span aria-hidden="true">▶</span> Iniciar
+            carrera</button>
+          <div class="secondary"><button id="demo" class="outline">Probar demo</button><button id="reset"
+              class="outline" disabled>Nueva ronda</button></div>
+        </div>
+        <audio id="startSound" src="race.mp3" preload="auto" hidden></audio>
+        <audio id="raceMusic" src="persecucion.mp3" preload="auto" loop hidden></audio>
+        <p id="soundStatus" class="sound-status" role="status"></p>
+      </aside>
+    </div>
+  </main>
+  <dialog id="twitchDialog">
+    <form id="connectForm">
+      <div class="dialog-head">
+        <h2>Conectar Twitch</h2><button type="button" id="cancel" class="outline" aria-label="Cerrar">×</button>
+      </div>
+      <p><a href="https://twitchtokengenerator.com/" target="_blank" rel="noopener noreferrer">Generar token de acceso ↗</a>
+        <span>(servicio de terceros)</span></p>
+      <p>Elige <strong>Custom Scope Token</strong>, marca solo <code>chat:read</code> y autoriza el acceso en
+        Twitch. Pega aquí el valor de <strong>Access token</strong>.</p>
+      <label>Canal del sorteo<input name="channel" placeholder="mi_canal" pattern="#?[A-Za-z0-9_]{1,25}"
+          required></label>
+      <label>Usuario de la cuenta autorizada<input name="user" placeholder="mi_usuario" pattern="[A-Za-z0-9_]{1,25}"
+          required></label>
+      <label>Token de acceso<input name="token" type="password" autocomplete="off" required></label>
+      <div class="secondary"><button id="disconnect" type="button" class="outline">Desconectar</button><button
+          class="primary" type="submit">Conectar</button></div>
+    </form>
+  </dialog>
+  <script type="module" src="app.mjs"></script>
+</body>
+
+</html>
