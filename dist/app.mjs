@@ -1,15 +1,22 @@
-import {makeTrack, turnDirection} from "./track.mjs";
+import {makeTrack} from "./track.mjs";
+import {createCircuit, DEFAULT_SETTINGS} from "./circuit.mjs";
 import {
-  FINISH, JOIN, ITEMS, readChat, makeRace, makeObstacles, position, collect, activateItem, nextProjectileEvent, nextObstacleCrash,
+  JOIN, ITEMS, readChat, makeRace, makeObstacles, position, collect, activateItem, nextProjectileEvent, nextObstacleCrash,
   impact, isSlowed, isShielded, isBoosted, findWinner, steer
 } from "./race.mjs";
 
 const byId = id => document.getElementById(id);
 const palette = ["#ff497c", "#ffaf67", "#b092ff", "#6fead8", "#6fbaff", "#e6ee87", "#f27bf1"];
-const draw = makeTrack(byId("track"));
+const settingsKey = "pole-position.circuit";
+let circuitSettings = readCircuitSettings();
+let configuredCircuit = createCircuit(circuitSettings);
+let circuit = configuredCircuit;
+const track = makeTrack(byId("track"), circuit);
 const entries = new Map();
 const dialog = byId("twitchDialog");
 const form = byId("connectForm");
+const courseDialog = byId("courseDialog");
+const courseForm = byId("courseForm");
 const startSound = byId("startSound");
 const raceMusic = byId("raceMusic");
 const countdownCues = [[.395, "3"], [1.395, "2"], [2.4, "1"]];
@@ -24,8 +31,62 @@ let countdownStartedAt = 0, audioSeconds = 0, lastAudioProgress = 0, useAudioClo
 let socket, credentials, retryTimer, retryDelay = 1000, connected = false;
 const labels = {waiting:"EN ESPERA", countdown:"SALIDA", running:"EN CARRERA", finished:"FINALIZADA"};
 const number = new Intl.NumberFormat("de-DE");
-byId("progress").max = FINISH;
+applyCircuit();
 showTime(0, 0);
+
+function readCircuitSettings() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(settingsKey));
+    const settings = {...DEFAULT_SETTINGS, ...stored};
+    createCircuit(settings);
+    return settings;
+  } catch {
+    return {...DEFAULT_SETTINGS};
+  }
+}
+
+function applyCircuit() {
+  if (circuit !== configuredCircuit) {
+    circuit = configuredCircuit;
+    track.setCircuit(circuit);
+  }
+  byId("progress").max = circuit.distance;
+  byId("useHelp").hidden = !circuit.boxes.length;
+}
+
+function fillCourseForm(settings) {
+  for (const name of Object.keys(DEFAULT_SETTINGS)) courseForm.elements[name].value = settings[name];
+  byId("courseError").textContent = "";
+}
+
+byId("courseSettings").onclick = () => {
+  fillCourseForm(circuitSettings);
+  courseDialog.showModal();
+};
+byId("closeCourse").onclick = () => courseDialog.close();
+byId("courseDefaults").onclick = () => fillCourseForm(DEFAULT_SETTINGS);
+courseForm.oninput = () => { byId("courseError").textContent = ""; };
+courseForm.onsubmit = event => {
+  event.preventDefault();
+  const settings = Object.fromEntries(Object.entries(DEFAULT_SETTINGS).map(([name, initial]) => {
+    const field = courseForm.elements[name];
+    return [name, typeof initial === "number" ? Number(field.value) : field.value.trim()];
+  }));
+  try {
+    configuredCircuit = createCircuit(settings);
+  } catch (error) {
+    byId("courseError").textContent = error.message;
+    return;
+  }
+  circuitSettings = settings;
+  try { localStorage.setItem(settingsKey, JSON.stringify(settings)); } catch { /* Keep settings for this session. */ }
+  if (phase === "waiting") {
+    applyCircuit();
+    showTime(0, 0);
+    redraw();
+  }
+  courseDialog.close();
+};
 
 function playStartSound() {
   byId("soundStatus").textContent = "";
@@ -103,7 +164,7 @@ function refresh() {
 function redraw() {
   const beforeRace = phase === "waiting" || phase === "countdown";
   const visible = beforeRace ? Array.from(entries.values()) : racers;
-  draw(visible, beforeRace ? 0 : ranking[0]?.distance || 0, beforeRace,
+  track.draw(visible, beforeRace ? 0 : ranking[0]?.distance || 0, beforeRace,
     {obstacles, shots, bursts, seconds: raceTime});
 }
 
@@ -126,7 +187,7 @@ function showTime(seconds, lead) {
   const whole = Math.floor(seconds);
   const pad = value => String(value).padStart(2, "0");
   byId("time").textContent = `${pad(Math.floor(whole / 60))}:${pad(whole % 60)}.${Math.floor(seconds * 10) % 10}`;
-  byId("distance").textContent = `${number.format(Math.floor(lead))} / ${number.format(FINISH)} m`;
+  byId("distance").textContent = `${number.format(Math.floor(lead))} / ${number.format(circuit.distance)} m`;
   byId("progress").value = lead;
 }
 
@@ -192,10 +253,10 @@ function tick(now) {
       driver.distance = position(driver, raceTime);
       if (!winner) collect(driver, raceTime);
     }
-    if (!winner) steer(racers, raceTime, turnDirection, obstacles);
+    if (!winner) steer(racers, raceTime, track.turnDirection, obstacles);
     ranking = [...racers].sort((a, b) => b.distance - a.distance);
     if (winner) raceMusic.pause();
-    else raceMusic.volume = musicVolume * Math.max(0, Math.min(1, (FINISH - ranking[0].distance) / musicFadeDistance));
+    else raceMusic.volume = musicVolume * Math.max(0, Math.min(1, (circuit.distance - ranking[0].distance) / musicFadeDistance));
     if (winner || now - lastUpdate > 150) {
       showTime(raceTime, ranking[0].distance);
       renderList(ranking);
@@ -219,8 +280,9 @@ function tick(now) {
 
 byId("start").onclick = () => {
   if (phase !== "waiting" || !entries.size) return;
-  racers = makeRace([...entries.values()]);
-  obstacles = makeObstacles();
+  applyCircuit();
+  racers = makeRace([...entries.values()], circuit);
+  obstacles = makeObstacles(Math.random, circuit);
   racersById = new Map(racers.map(driver => [driver.id, driver]));
   ranking = [...racers];
   phase = "countdown";
@@ -260,6 +322,7 @@ byId("reset").onclick = () => {
   roundChannel = "";
   phase = "waiting";
   mode = "live";
+  applyCircuit();
   byId("overlay").hidden = true;
   showTime(0, 0);
   refresh();

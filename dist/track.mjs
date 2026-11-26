@@ -1,14 +1,13 @@
 import {
-  FINISH, BOXES, ITEMS, LANES, VISIBLE_CARS, LOOP_START, LOOP_LENGTH, LOOP_END, isSlowed, isShielded, isBoosted,
+  ITEMS, VISIBLE_CARS, isSlowed, isShielded, isBoosted,
   laneAt, steeringAngle, projectilePoint
 } from "./race.mjs";
+import {DEFAULT_CIRCUIT} from "./circuit.mjs";
 
 const ROAD = 10;
 const STEP = 4;
-const LOOP_RADIUS = 18;
-const GROUND = -14;
-const LANE_WIDTH = 2.4;
-const lateralOffset = index => (index - (LANES - 1) / 2) * LANE_WIDTH;
+const LOOP_EXIT_SHIFT = 24;
+const LOOP_EXIT_ADVANCE = 6;
 const gridSpacing = 5;
 const roadStart = -Math.ceil((VISIBLE_CARS / 2 * gridSpacing + 16) / STEP) * STEP;
 
@@ -32,52 +31,78 @@ const smooth = value => {
 const mix = (a, b, t) => add(scale(a, 1 - t), scale(b, t));
 const worldUp = [0, 1, 0];
 
-function base(z) {
-  const x = 24 * Math.sin(z / 63) + 16 * Math.sin(z / 30);
-  const y = 7 * Math.sin(z / 28) + 5 * Math.sin(z / 53);
-  // Straighten and level the approach so the loop joins the rest of the road cleanly.
-  const flat = 1 - smooth((Math.abs(z - LOOP_START) - 20) / 65);
-  const curve = (1 - flat) * smooth((z - 22) / 65);
-  return [x * curve, y * curve, z];
-}
+export function createGeometry(circuit = DEFAULT_CIRCUIT) {
+  let shift = 0;
+  const loops = circuit.loops.map((loop, index) => {
+    const worldZ = loop.start - shift;
+    shift += loop.length - LOOP_EXIT_ADVANCE;
+    return {...loop, worldZ, worldX: index * LOOP_EXIT_SHIFT};
+  });
+  const loopAt = distance => loops.find(loop => distance > loop.start && distance < loop.end);
 
-function center(distance) {
-  if (distance <= LOOP_START) return base(distance);
-  if (distance >= LOOP_END) {
-    return add(base(distance - LOOP_LENGTH + 6), [24, 0, 0]);
+  function base(z) {
+    const x = 24 * Math.sin(z / 63) + 16 * Math.sin(z / 30);
+    const y = 7 * Math.sin(z / 28) + 5 * Math.sin(z / 53);
+    let blend = smooth((z - 22) / 65);
+    for (const loop of loops) {
+      blend *= smooth((Math.abs(z - loop.worldZ) - 20) / 65);
+    }
+    return [x * blend * circuit.curves / 100, y * blend * circuit.hills / 100, z];
   }
-  const t = (distance - LOOP_START) / LOOP_LENGTH;
-  const angle = 2 * Math.PI * t;
-  return [
-    24 * smooth(t),
-    LOOP_RADIUS * (1 - Math.cos(angle)),
-    LOOP_START + 6 * smooth(t) + LOOP_RADIUS * Math.sin(angle)
-  ];
-}
 
-export function trackFrame(distance) {
-  const origin = center(distance);
-  const forward = unit(sub(center(distance + .04), center(distance - .04)));
-  const flatProgress = distance - LOOP_LENGTH * smooth((distance - LOOP_START) / LOOP_LENGTH);
-  const flatForward = unit(sub(base(flatProgress + .1), base(flatProgress - .1)));
-  const reference = distance > LOOP_START && distance < LOOP_END ? [1, 0, 0] : unit(cross(worldUp, flatForward));
-  const up = unit(cross(forward, reference));
-  const right = cross(up, forward);
-  return {origin, forward, right, up};
-}
+  function completedLoops(distance) {
+    let completed = 0;
+    let advance = 0;
+    for (const loop of loops) {
+      if (distance < loop.end) break;
+      completed++;
+      advance += loop.length - LOOP_EXIT_ADVANCE;
+    }
+    return {x: completed * LOOP_EXIT_SHIFT, z: distance - advance};
+  }
 
-export function turnDirection(distance) {
-  const current = trackFrame(distance);
-  const bend = dot(trackFrame(distance + 22).forward, current.right);
-  return Math.abs(bend) > .035 ? Math.sign(bend) : 0;
+  function center(distance) {
+    const loop = loopAt(distance);
+    if (loop) {
+      const t = (distance - loop.start) / loop.length;
+      const angle = 2 * Math.PI * t;
+      return [
+        loop.worldX + LOOP_EXIT_SHIFT * smooth(t),
+        loop.radius * (1 - Math.cos(angle)),
+        loop.worldZ + LOOP_EXIT_ADVANCE * smooth(t) + loop.radius * Math.sin(angle)
+      ];
+    }
+    const {x,z} = completedLoops(distance);
+    return add(base(z), [x, 0, 0]);
+  }
+
+  function heading(distance) {
+    const loop = loopAt(distance);
+    const z = loop?.worldZ ?? completedLoops(distance).z;
+    const tangent = sub(base(z + .1), base(z - .1));
+    return unit([tangent[0], 0, tangent[2]]);
+  }
+
+  function trackFrame(distance) {
+    const origin = center(distance);
+    const forward = unit(sub(center(distance + .04), center(distance - .04)));
+    const reference = cross(worldUp, heading(distance));
+    const up = unit(cross(forward, reference));
+    return {origin, forward, right: cross(up, forward), up};
+  }
+
+  function turnDirection(distance) {
+    const current = trackFrame(distance);
+    const bend = dot(trackFrame(distance + 22).forward, current.right);
+    return Math.abs(bend) > .035 ? Math.sign(bend) : 0;
+  }
+
+  return {loops, loopAt, center, heading, trackFrame, turnDirection};
 }
 
 function offset(frame, lateral, vertical, longitudinal = 0) {
   return add(add(add(frame.origin, scale(frame.right, lateral)), scale(frame.up, vertical)), scale(frame.forward, longitudinal));
 }
-
-const frames = new Map();
-for (let distance = roadStart; distance <= FINISH + 160; distance += STEP) frames.set(distance, trackFrame(distance));
 
 function makeGeometryRenderer() {
   const surface = document.createElement("canvas");
@@ -151,11 +176,26 @@ function makeGeometryRenderer() {
   };
 }
 
-export function makeTrack(canvas) {
+export function makeTrack(canvas, initialCircuit = DEFAULT_CIRCUIT) {
   const ctx = canvas.getContext("2d");
   const renderGeometry = makeGeometryRenderer();
+  const frames = new Map();
+  let circuit, geometry;
   let width, height, focal, eye, right, up, forward;
   const queue = [];
+  const trackFrame = distance => geometry.trackFrame(distance);
+  const center = distance => geometry.center(distance);
+  const lateralOffset = index => (index - (circuit.lanes - 1) / 2) * circuit.laneWidth;
+
+  function setCircuit(next) {
+    circuit = next;
+    geometry = createGeometry(circuit);
+    frames.clear();
+    for (let distance = roadStart; distance <= circuit.distance + 164; distance += STEP) {
+      frames.set(distance, trackFrame(distance));
+    }
+  }
+  setCircuit(initialCircuit);
 
   function view(point) {
     const delta = sub(point, eye);
@@ -232,15 +272,16 @@ export function makeTrack(canvas) {
     const packTail = distances[Math.min(3, distances.length - 1)] ?? lead;
     const spread = Math.min(66, Math.max(0, lead - packTail));
     const focusDistance = lead - spread * .42;
-    const distance = focusDistance - LOOP_LENGTH * smooth((focusDistance - LOOP_START) / LOOP_LENGTH);
-    const tangent = sub(base(distance + 4), base(distance - 4));
-    const heading = unit([tangent[0], 0, tangent[2]]);
+    const heading = geometry.heading(focusDistance);
     const focus = mix(center(lead), center(lead - spread), .42);
     const chase = add(add(focus, scale(heading, -25 - spread * .5)), [0, 11 + spread * .28, 0]);
-    const loopView = smooth((lead - LOOP_START + 78) / 60) * smooth((LOOP_END + 66 - lead) / 59);
+    const loop = geometry.loops.find(({start,end}) => lead > start - 78 && lead < end + 66);
+    const loopView = loop ? smooth((lead - loop.start + 78) / 60) * smooth((loop.end + 66 - lead) / 59) : 0;
     const gridEye = [0, 10 + gridDepth * .28, lead - 18 - gridDepth * 1.27];
-    eye = mix(mix(chase, [-59, 23, LOOP_START - 31], loopView), gridEye, gridView);
-    const raceTarget = mix(add(add(focus, scale(heading, 17)), [0, -2, 0]), [11, 15, LOOP_START + 4], loopView);
+    const loopEye = loop ? [loop.worldX - 59 * Math.max(1, loop.radius / 18), loop.radius + 5, loop.worldZ - 31] : chase;
+    const loopTarget = loop ? [loop.worldX + 11, loop.radius - 3, loop.worldZ + 4] : focus;
+    eye = mix(mix(chase, loopEye, loopView), gridEye, gridView);
+    const raceTarget = mix(add(add(focus, scale(heading, 17)), [0, -2, 0]), loopTarget, loopView);
     const target = mix(raceTarget, [0, -1, lead + 12 - gridDepth * .44], gridView);
     forward = unit(sub(target, eye));
     right = unit(cross(worldUp, forward));
@@ -307,25 +348,29 @@ export function makeTrack(canvas) {
   }
 
   function drawTerrain(lead) {
-    const start = Math.floor(center(lead)[2] / 40) * 40 - 200;
+    const [nearX,,nearZ] = center(lead);
+    const start = Math.floor(nearZ / 40) * 40 - 200;
+    const left = Math.floor(nearX / 40) * 40 - 240;
+    const ground = -Math.max(14, 2 + 12 * circuit.hills / 100);
     for (let z = start; z < start + 480; z += 40) {
-      for (let x = -240; x < 240; x += 40) {
+      for (let x = left; x < left + 480; x += 40) {
         const stripe = Math.abs(x / 40 + z / 40) % 2;
-        face([[x,GROUND,z],[x+40,GROUND,z],[x+40,GROUND,z+40],[x,GROUND,z+40]], stripe ? "#2c2037" : "#292035");
+        face([[x,ground,z],[x+40,ground,z],[x+40,ground,z+40],[x,ground,z+40]], stripe ? "#2c2037" : "#292035");
       }
     }
   }
 
   function drawRoad(lead) {
     const start = Math.max(roadStart, Math.floor((lead - 155) / STEP) * STEP);
-    const end = Math.min(FINISH + 160, lead + 285);
+    const end = Math.min(circuit.distance + 160, lead + 285);
+    const ground = -Math.max(14, 2 + 12 * circuit.hills / 100);
     for (let distance = start; distance < end; distance += STEP) {
       const a = frames.get(distance);
       const b = frames.get(distance + STEP);
       if (!b) break;
       const depth = (view(a.origin)[2] + view(b.origin)[2]) / 2;
       const stripe = Math.abs(distance / STEP) % 2;
-      const inLoop = distance >= LOOP_START && distance < LOOP_END;
+      const inLoop = Boolean(geometry.loopAt(distance + STEP / 2));
       const edge = inLoop ? (stripe ? "#ac82ff" : "#ff9fce") : (stripe ? "#ff718d" : "#ede0ed");
       const surface = stripe ? "#363348" : "#333044";
       for (const side of [-1, 1]) {
@@ -336,25 +381,27 @@ export function makeTrack(canvas) {
       roadBand(a,b,-ROAD,-ROAD+.62,edge,depth);
       roadBand(a,b,ROAD-.62,ROAD,edge,depth);
       if (stripe) {
-        for (let index = 1; index < LANES; index++) {
+        for (let index = 1; index < circuit.lanes; index++) {
           const line = lateralOffset(index - .5);
           roadBand(a,b,line-.045,line+.045,"#a28fa9",depth,.045);
         }
       }
       if (distance % 24 === 0 && !inLoop) {
         const [x,y,z] = a.origin;
-        face([[x-1.1,GROUND,z],[x+1.1,GROUND,z],[x+1.1,y-.6,z],[x-1.1,y-.6,z]], "#513950", depth + .02);
+        face([[x-1.1,ground,z],[x+1.1,ground,z],[x+1.1,y-.6,z],[x-1.1,y-.6,z]], "#513950", depth + .02);
         for (const side of [-1,1]) {
           box(a,side*9.3,0,0,.20,1.15,.20,["#614765","#917098","#54385c"],depth-.03);
           box(a,side*9.3,1.15,0,.46,.19,.37,["#ffab91","#fff0aa","#ff7683"],depth-.04);
         }
       }
-      if (distance === 0 || distance === FINISH) {
-        const middle = trackFrame(distance + .75);
-        const endLine = trackFrame(distance + 1.5);
+      const line = distance === 0 ? 0 : circuit.distance;
+      if (line >= distance && line < distance + STEP) {
+        const lineStart = trackFrame(line);
+        const middle = trackFrame(line + .75);
+        const endLine = trackFrame(line + 1.5);
         for (let col = 0; col < 20; col++) {
           const x = col - ROAD;
-          roadBand(a,middle,x,x+1,col%2 ? "#181526" : "#f8e9f2",depth-.01,.08);
+          roadBand(lineStart,middle,x,x+1,col%2 ? "#181526" : "#f8e9f2",depth-.01,.08);
           roadBand(middle,endLine,x,x+1,col%2 ? "#f8e9f2" : "#181526",depth-.01,.08);
         }
       }
@@ -382,10 +429,10 @@ export function makeTrack(canvas) {
   }
 
   function drawItems(lead, shots, bursts, seconds) {
-    for (const distance of BOXES) {
+    for (const distance of circuit.boxes) {
       if (distance < lead - 60 || distance > lead + 205) continue;
       const frame = trackFrame(distance);
-      for (let index = 0; index < LANES; index++) {
+      for (let index = 0; index < circuit.lanes; index++) {
         const x = lateralOffset(index);
         const depth = view(offset(frame, x, 1))[2];
         box(frame, x, .45, -.55, 1.1, 1.1, 1.1, ["#5599ff", "#a4f8ff", "#7557e7"], depth);
@@ -428,7 +475,7 @@ export function makeTrack(canvas) {
     }
   }
 
-  return function draw(drivers, lead, waiting, {obstacles = [], shots = [], seconds = 0, bursts = []} = {}) {
+  function draw(drivers, lead, waiting, {obstacles = [], shots = [], seconds = 0, bursts = []} = {}) {
     const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
     width = Math.round(canvas.clientWidth * pixelRatio);
     height = Math.round(canvas.clientHeight * pixelRatio);
@@ -481,5 +528,6 @@ export function makeTrack(canvas) {
       ctx.fillStyle = "#fff";
       ctx.fillText(item.label,x,y,width*.25);
     }
-  };
+  }
+  return {draw, setCircuit, turnDirection: distance => geometry.turnDirection(distance)};
 }

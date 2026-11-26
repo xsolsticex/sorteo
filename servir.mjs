@@ -7,7 +7,7 @@ const files = new Map([
   ["/style.css", ["style.css", "text/css; charset=utf-8"]],
   ["/race.mp3", ["race.mp3", "audio/mpeg"]],
   ["/persecucion.mp3", ["persecucion.mp3", "audio/mpeg"]],
-  ...["app", "race", "track"].map(name => [`/${name}.mjs`, [`${name}.mjs`, "text/javascript; charset=utf-8"]])
+  ...["app", "race", "track", "circuit"].map(name => [`/${name}.mjs`, [`${name}.mjs`, "text/javascript; charset=utf-8"]])
 ]);
 const port = Number(process.env.SORTEO_PORT || 3000);
 

@@ -20,7 +20,11 @@
         <p class="eyebrow">TWITCH / SORTEOS EN DIRECTO</p>
         <h1>La parrilla</h1>
         <p class="subtitle">Tu chat compite. La meta decide el sorteo.</p>
-      </div><button id="settings" class="outline">Conectar Twitch <span aria-hidden="true">↗</span></button>
+      </div>
+      <div class="intro-actions">
+        <button id="courseSettings" class="outline">Configurar circuito</button>
+        <button id="settings" class="outline">Conectar Twitch <span aria-hidden="true">↗</span></button>
+      </div>
     </div>
     <div class="layout">
       <section class="course" aria-label="Circuito 3D">
@@ -41,7 +45,7 @@
           <h2 id="listTitle">Participantes</h2><span id="count" class="count">0</span>
         </div>
         <div class="join"><code>!join</code><span>Escríbelo en el chat para entrar.</span></div>
-        <div class="join use"><code>!use</code><span>Recoge una caja y usa el objeto que aparece junto a tu nombre.</span></div>
+        <div class="join use" id="useHelp"><code>!use</code><span>Recoge una caja y usa el objeto que aparece junto a tu nombre.</span></div>
         <p id="itemEvent" class="item-event" role="status"></p>
         <p id="empty" class="empty">La parrilla está vacía.</p>
         <ol id="drivers" aria-labelledby="listTitle"></ol>
@@ -56,6 +60,54 @@
       </aside>
     </div>
   </main>
+  <dialog id="courseDialog" class="course-dialog" aria-labelledby="courseTitle">
+    <form id="courseForm">
+      <div class="dialog-head">
+        <h2 id="courseTitle">Configurar circuito</h2>
+        <button type="button" id="closeCourse" class="outline" aria-label="Cerrar">×</button>
+      </div>
+      <p>Los ajustes se guardan en este navegador y se aplican a la próxima carrera.</p>
+      <fieldset>
+        <legend>Recorrido</legend>
+        <div class="course-fields">
+          <label>Distancia (m)<input name="distance" type="number" min="800" max="16000" required></label>
+          <label>Velocidad base (m/s)<input name="speed" type="number" min="30" max="85" required></label>
+          <label>Carriles<input name="lanes" type="number" min="4" max="8" required></label>
+          <label>Intensidad de las curvas (%)<input name="curves" type="number" min="0" max="130" required></label>
+          <label>Intensidad de los desniveles (%)<input name="hills" type="number" min="0" max="130" required></label>
+          <label>Radio de los loopings (m)<input name="loopRadius" type="number" min="12" max="28" required></label>
+          <label class="wide-field">Posiciones de los loopings (m)
+            <input name="loopPositions" placeholder="536, 1700" aria-describedby="loopHelp">
+          </label>
+          <p id="loopHelp" class="wide-field field-help">Separa las posiciones con comas. Déjalo vacío para una pista sin loopings.</p>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Cajas de objetos y barreras</legend>
+        <div class="course-fields">
+          <label>Separación de las cajas (m)<input name="boxSpacing" type="number" min="0" max="1200" required
+            aria-describedby="boxHelp"></label>
+          <label>Máximo de zonas de barreras<input name="obstacleZones" type="number" min="0" max="45" required></label>
+          <label class="wide-field">Posiciones manuales de las cajas (m)<input name="boxPositions" placeholder="220, 420, 790"
+            aria-describedby="boxHelp"></label>
+          <p id="boxHelp" class="wide-field field-help">Usa posiciones manuales o deja el campo vacío para repartirlas por distancia. Una separación de 0 desactiva las cajas automáticas.</p>
+          <label class="wide-field">Carriles bloqueados por zona
+            <select name="blockedLanes" aria-describedby="barrierHelp">
+              <option value="0">Variable (3 o 4)</option>
+              <option value="1">1 carril</option><option value="2">2 carriles</option>
+              <option value="3">3 carriles</option><option value="4">4 carriles</option>
+            </select>
+          </label>
+          <p id="barrierHelp" class="wide-field field-help">Las zonas se sortean al iniciar. Se dejan al menos dos carriles libres.</p>
+        </div>
+      </fieldset>
+      <p class="course-error" id="courseError" role="alert"></p>
+      <div class="secondary course-actions">
+        <button id="courseDefaults" type="button" class="outline">Cargar valores iniciales</button>
+        <button type="submit" class="primary">Guardar circuito</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="twitchDialog">
     <form id="connectForm">
       <div class="dialog-head">
